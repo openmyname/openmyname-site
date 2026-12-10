@@ -1,0 +1,54 @@
+name: Check links and publish
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 11 * * 1"   # Mondays, 6:17 a.m. Eastern (11:17 UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Weekly link check
+        if: github.event_name != 'push'
+        run: python check.py
+      - name: Save check results
+        if: github.event_name != 'push'
+        run: |
+          if ! git diff --quiet data/registry.json; then
+            git config user.name "openmyname-checker"
+            git config user.email "checker@openmyname.com"
+            git add data/registry.json
+            git commit -m "Weekly link check $(date -u +%F)"
+            git push
+          fi
+      - name: Build site
+        run: python build.py
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
